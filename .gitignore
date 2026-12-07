@@ -1,0 +1,13 @@
+bin/
+obj/
+*.user
+*.suo
+*.userprefs
+*.psd
+*.zip
+.vs/
+.idea/
+.dependencies/
+/Examples/8bit CPU/out/
+/Benchmarks/
+/Examples/
