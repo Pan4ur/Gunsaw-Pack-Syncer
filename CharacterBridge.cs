@@ -11,9 +11,11 @@ namespace PackSync;
 internal sealed class CharacterBridge
 {
     internal const string Guid = "ru.org.grompe.GunsawCustomChar";
+    private const string CharacterPreference = "charPrefab";
 
     private sealed record Installed(Dictionary<string, string> Config, Texture2D Sheet, Texture2D Portrait, SelectableCharacter Selection, GameObject? EditorPrefab, Dictionary<string, AudioClip> Sounds);
-    private sealed record Saved(object? Config, object? Sheet, object? Portrait, object? Selection, object? EditorPrefab);
+    private sealed record Saved(object? Config, object? Sheet, object? Portrait, object? Selection, object? EditorPrefab,
+        bool KnownToMultiplayer, string? MultiplayerName);
 
     private static CharacterBridge? current;
     private readonly Dictionary<string, Installed> installed = new(StringComparer.OrdinalIgnoreCase);
@@ -29,6 +31,7 @@ internal sealed class CharacterBridge
     private readonly MonoBehaviour runner;
     private readonly MemoryAudio audio;
     private readonly ManualLogSource log;
+    private string? originalSelection;
     private int generation;
 
     internal CharacterBridge(Harmony harmony, PluginInfo plugin, MonoBehaviour runner, MemoryAudio audio, ManualLogSource log)
@@ -54,7 +57,6 @@ internal sealed class CharacterBridge
         AccessTools.Field(type, name) ?? throw new MissingFieldException(type.FullName, name);
 
     internal string Root { get; }
-    internal IEnumerable<string> Names => installed.Keys;
     internal bool IsReady(string name) => installed.ContainsKey(name);
     internal bool IsUsingSyncedSheet(BodyScript body, string name) => installed.TryGetValue(name, out var item) && body.GetComponentsInChildren<SpriteRenderer>(true).Any(renderer => renderer.sprite != null && renderer.sprite.texture == item.Sheet);
     internal string CanonicalName(string name) => installed.TryGetValue(name, out var pack) ? pack.Selection.prefabPath : name;
@@ -109,7 +111,9 @@ internal sealed class CharacterBridge
     {
         var name = pack.Info.Name;
         var editorPath = "Editor/" + name;
-        var previous = new Saved(configs[name], sheets[name], portraits[name], selections[name], editor[editorPath]);
+        var known = NetworkAvatarManager.knownCharacterPrefabs.Contains(name);
+        NetworkAvatarManager.characterDisplayNames.TryGetValue(name, out var multiplayerName);
+        var previous = new Saved(configs[name], sheets[name], portraits[name], selections[name], editor[editorPath], known, multiplayerName);
         Texture2D? sheet = null;
         Texture2D? portrait = null;
         Sprite? sprite = null;
@@ -135,6 +139,9 @@ internal sealed class CharacterBridge
             editor.Remove(editorPath);
             try { loadPrefabs.Invoke(null, new object[] { name }); }
             catch (Exception ex) { log.LogWarning(name + " editor preview — " + ex.GetBaseException().Message); }
+            originalSelection ??= PlayerPrefs.GetString(CharacterPreference);
+            if (!known) NetworkAvatarManager.knownCharacterPrefabs.Add(name);
+            NetworkAvatarManager.characterDisplayNames[name] = choice.name;
             saved.Add(name, previous);
             installed.Add(name, new Installed(config, sheet, portrait, choice, editor[editorPath] as GameObject, sounds));
         }
@@ -180,7 +187,7 @@ internal sealed class CharacterBridge
 
     private static bool UpdatePrefix()
     {
-        var path = PlayerPrefs.GetString("charPrefab");
+        var path = PlayerPrefs.GetString(CharacterPreference);
         return current == null || !current.installed.ContainsKey(path);
     }
 
@@ -191,6 +198,7 @@ internal sealed class CharacterBridge
         failed.Clear();
         
         if (installed.Count == 0) return;
+        RestoreLocalSelection();
         var textures = new HashSet<Texture2D>();
         
         foreach (var pair in installed)
@@ -218,6 +226,16 @@ internal sealed class CharacterBridge
         RuntimePatches.ClearSpriteCaches();
         saved.Clear();
         installed.Clear();
+        originalSelection = null;
+    }
+
+    private void RestoreLocalSelection()
+    {
+        var fallback = string.IsNullOrEmpty(originalSelection) ? "Enemies/BaseEnemy" : originalSelection;
+        if (saved.TryGetValue(LocalPlayerReplication.selectedCharacterPrefab, out var selected) && selected.Selection == null)
+            LocalPlayerReplication.selectedCharacterPrefab = fallback!;
+        if (saved.TryGetValue(PlayerPrefs.GetString(CharacterPreference), out var preference) && preference.Selection == null)
+            PlayerPrefs.SetString(CharacterPreference, fallback!);
     }
 
     private void Restore(string name, Saved previous)
@@ -227,6 +245,9 @@ internal sealed class CharacterBridge
         Set(portraits, name, previous.Portrait);
         Set(selections, name, previous.Selection);
         Set(editor, "Editor/" + name, previous.EditorPrefab);
+        if (!previous.KnownToMultiplayer) NetworkAvatarManager.knownCharacterPrefabs.Remove(name);
+        if (previous.MultiplayerName == null) NetworkAvatarManager.characterDisplayNames.Remove(name);
+        else NetworkAvatarManager.characterDisplayNames[name] = previous.MultiplayerName;
     }
 
     private static void Set(IDictionary dictionary, string key, object? value)

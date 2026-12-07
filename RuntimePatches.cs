@@ -250,20 +250,6 @@ internal sealed class RuntimePatches
 
     private bool TryChange(BodyScript body, string path) => changeSpecies?.Invoke(null, [body, path]) is true;
 
-    internal bool TrySelect(string name)
-    {
-        var body = PlayerScript.player?.bodyScript;
-        if (body == null || characters?.IsReady(name) != true)
-            return false;
-
-        if (!TryChange(body, characters.CanonicalName(name)))
-            return false;
-
-        patchedLocal = PlayerScript.player?.bodyScript;
-        pendingLocal = null;
-        return true;
-    }
-
     internal void Reset()
     {
         if (patchedLocal != null && IsCharacter(patchedLocal.speciesName))

@@ -49,7 +49,6 @@ public sealed class PackSyncerPlugin : BaseUnityPlugin
         session = new PackSession(Guid, Logger, () => policy.Value, () => shareMyPacks.Value, Scan, Activate, Clear);
         Setup(Guid + ".avatars", harmony => runtime = new RuntimePatches(harmony, characters, session, characterPluginType));
         Setup(Guid + ".menu", harmony => settingsMenu = new PackSettingsMenu(harmony, policy, shareMyPacks));
-        MultiplayerApi.RegisterChatCommand("/packchar", SelectCharacter);
     }
 
     private void Setup(string id, Action<Harmony> install)
@@ -61,20 +60,6 @@ public sealed class PackSyncerPlugin : BaseUnityPlugin
             harmony.UnpatchSelf();
             Logger.LogError(ex.GetBaseException());
         }
-    }
-
-    private void SelectCharacter(string argument)
-    {
-        var name = argument.Trim();
-        if (name.Length == 0)
-        {
-            var available = characters == null ? "" : string.Join(", ", characters.Names);
-            MultiplayerApi.AddLocalChatMessage(available.Length == 0
-                ? "No synced characters are ready."
-                : "Use /packchar <folder name>. Ready: " + available);
-        }
-        else if (runtime?.TrySelect(name) != true)
-            MultiplayerApi.AddLocalChatMessage("The character is unavailable or your body cannot switch right now.");
     }
 
     private Task<List<Pack>> Scan()
